@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Follow My Voice</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ============ SETUP SCREEN ============ -->
+  <main id="setup">
+    <header class="brand">
+      <h1>Follow My Voice</h1>
+      <p class="tagline">The teleprompter that follows your voice. It scrolls only when it hears you say the next word.</p>
+    </header>
+
+    <div id="support-warning" class="notice warn" hidden></div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Script</h2>
+        <div class="row gap">
+          <label class="btn" for="file-input">Open text file…</label>
+          <input id="file-input" type="file" accept=".txt,.md,.text,.srt,text/plain,text/markdown" hidden>
+          <button id="sample-btn" class="btn ghost" type="button">Sample</button>
+          <button id="clear-btn" class="btn ghost" type="button">Clear</button>
+        </div>
+      </div>
+      <textarea id="script" spellcheck="false" placeholder="Open a .txt file, drop one here, or paste your script…"></textarea>
+      <p class="hint" id="script-stats">0 words</p>
+    </section>
+
+    <section class="card">
+      <h2>Settings</h2>
+      <div class="grid">
+        <label class="field">
+          <span>Speech language</span>
+          <select id="lang"></select>
+        </label>
+        <label class="field">
+          <span>Pronunciation</span>
+          <select id="fuzziness">
+            <option value="0.25">Forgiving: words that sound close enough count</option>
+            <option value="0">Exact: the word must sound the same</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Theme</span>
+          <select id="theme">
+            <option value="dark">White on black</option>
+            <option value="yellow">Yellow on black</option>
+            <option value="light">Black on white</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Text size <output id="fontSize-out"></output></span>
+          <input id="fontSize" type="range" min="20" max="140" step="2">
+        </label>
+        <label class="field">
+          <span>Line spacing <output id="lineHeight-out"></output></span>
+          <input id="lineHeight" type="range" min="1" max="2.2" step="0.05">
+        </label>
+        <label class="field">
+          <span>Side margins <output id="margin-out"></output></span>
+          <input id="margin" type="range" min="0" max="30" step="1">
+        </label>
+        <label class="field">
+          <span>Reading line position <output id="readingLine-out"></output></span>
+          <input id="readingLine" type="range" min="10" max="70" step="1">
+        </label>
+      </div>
+      <div class="toggles">
+        <label class="toggle"><input id="mirrorH" type="checkbox"><span>Mirror horizontally (for teleprompter glass)</span></label>
+        <label class="toggle"><input id="mirrorV" type="checkbox"><span>Flip vertically</span></label>
+        <label class="toggle"><input id="interim" type="checkbox"><span>React instantly (use partial speech results)</span></label>
+        <label class="toggle"><input id="showTranscript" type="checkbox"><span>Show what the microphone hears</span></label>
+        <label class="toggle"><input id="dimRead" type="checkbox"><span>Dim words already read</span></label>
+        <label class="toggle" id="onDevice-wrap"><input id="onDevice" type="checkbox"><span>On-device recognition (private, offline, if your browser supports it)</span></label>
+      </div>
+    </section>
+
+    <div class="start-row">
+      <button id="start-btn" class="btn primary big" type="button">Start teleprompter</button>
+    </div>
+    <p class="hint center">Tip: on the prompter screen, tap to show the controls and double-tap a word to jump to it.
+      Keys: <kbd>Space</kbd> mic, <kbd>←</kbd>/<kbd>→</kbd> word, <kbd>↑</kbd>/<kbd>↓</kbd> line, <kbd>M</kbd> mirror, <kbd>Esc</kbd> exit.</p>
+    <div id="drop-overlay" hidden><div>Drop your text file</div></div>
+  </main>
+
+  <!-- ============ PROMPTER SCREEN ============ -->
+  <section id="prompter" hidden>
+    <div id="stage">
+      <div id="viewport">
+        <div id="text"></div>
+      </div>
+      <div id="guide" aria-hidden="true"></div>
+      <div id="transcript" aria-live="polite"></div>
+      <div id="mic-dot" title="Microphone"></div>
+      <div id="progress"><div id="progress-bar"></div></div>
+    </div>
+
+    <div id="controls" class="visible">
+      <div class="ctrl-top">
+        <button class="icon-btn" id="exit-btn" type="button" aria-label="Back to setup">✕</button>
+        <span id="status">Ready</span>
+        <span class="spacer"></span>
+        <button class="icon-btn" id="font-down" type="button" aria-label="Smaller text">A−</button>
+        <button class="icon-btn" id="font-up" type="button" aria-label="Bigger text">A+</button>
+        <button class="icon-btn" id="mirror-btn" type="button" aria-label="Mirror">⇋</button>
+        <button class="icon-btn" id="fullscreen-btn" type="button" aria-label="Fullscreen">⛶</button>
+      </div>
+      <div class="ctrl-bottom">
+        <button class="icon-btn" id="restart-btn" type="button" aria-label="Back to start">⏮</button>
+        <button class="icon-btn" id="line-prev" type="button" aria-label="Previous line">⇑</button>
+        <button class="icon-btn" id="word-prev" type="button" aria-label="Previous word">←</button>
+        <button class="mic-btn" id="mic-btn" type="button" aria-label="Start listening">🎤</button>
+        <button class="icon-btn" id="word-next" type="button" aria-label="Next word">→</button>
+        <button class="icon-btn" id="line-next" type="button" aria-label="Next line">⇓</button>
+        <span class="icon-btn placeholder"></span>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

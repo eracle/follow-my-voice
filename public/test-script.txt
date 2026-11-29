@@ -1,0 +1,11 @@
+Hello, and welcome to this short test of my new teleprompter.
+
+Today I want to talk about three simple ideas. The first idea is that good videos start with a clear message. The second idea is to speak slowly, so every word is easy to understand. The third idea is to look straight into the camera, as if you were talking to a friend.
+
+Now let me try something a little harder. This well-known trick works on 2 or 3 different devices. It is a cost-effective way to record — without stress — in less than 10 minutes.
+
+If I stop talking for a moment, the text should wait for me.
+
+If I say something completely different, the text should not move at all.
+
+Thank you for watching, and see you next time!

@@ -1,0 +1,16 @@
+{
+  "name": "follow-my-voice",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "description": "Follow My Voice: a voice-driven teleprompter that advances only when you say the next word. Static site, deployable on Netlify.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "start:https": "node server.js --https",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

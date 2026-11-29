@@ -1,0 +1,551 @@
+import { tokenize, nextWordIndex, prevWordIndex } from './voice/text.js';
+import { PhraseScroller } from './scroll.js';
+import { SpeechTracker } from './voice/tracker.js';
+import { Phonetics } from './voice/phonetics.js';
+import {
+  Recognizer, isSpeechSupported, isOnDeviceSupported, prepareOnDevice,
+} from './voice/recognizer.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------ settings
+// English only: matching by sound uses eSpeak NG's English pronunciations
+// (vendor/phonemizer.js ships no other language).
+const LANGS = [
+  ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-AU', 'English (Australia)'], ['en-IN', 'English (India)'],
+];
+const isSupportedLang = (code) => LANGS.some(([c]) => c === code);
+
+function guessLang() {
+  const nav = navigator.language || 'en-US';
+  return isSupportedLang(nav) ? nav : 'en-US';
+}
+
+const DEFAULTS = {
+  lang: guessLang(),
+  fuzziness: '0.25',
+  theme: 'dark',
+  fontSize: window.innerWidth < 600 ? 40 : 64,
+  lineHeight: 1.4,
+  margin: 1,
+  readingLine: 33,
+  mirrorH: false,
+  mirrorV: false,
+  interim: true,
+  showTranscript: true,
+  dimRead: true,
+  onDevice: false,
+};
+const STORAGE_KEY = 'vtp.settings.v1';
+const SCRIPT_KEY = 'vtp.script.v1';
+
+const settings = { ...DEFAULTS, ...safeJSON(localStorage.getItem(STORAGE_KEY)) };
+if (!isSupportedLang(settings.lang)) settings.lang = guessLang(); // saved before English-only
+if (settings.margin === 6) settings.margin = DEFAULTS.margin; // old default: too much side space on phones
+
+function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+function saveSettings() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* quota */ } }
+
+// ------------------------------------------------------------------ setup UI
+const scriptEl = $('script');
+const SAMPLE = `Welcome to Follow My Voice, the teleprompter that follows your voice.
+
+This prompter listens to your voice and moves forward only when it hears the next word of your script. If you stop talking, it waits for you. If you go off script, it simply waits until you come back.
+
+Load any plain text file, choose your language, and press start. Turn on mirror mode when you read through teleprompter glass.
+
+Double-tap any word to jump there. Good luck with your recording!`;
+
+function initSetup() {
+  // language list
+  const langSel = $('lang');
+  for (const [code, name] of LANGS) langSel.add(new Option(`${name} — ${code}`, code));
+
+  // bind every setting control
+  for (const key of Object.keys(DEFAULTS)) {
+    const el = $(key);
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!settings[key];
+    else el.value = settings[key];
+    const out = $(`${key}-out`);
+    const render = () => { if (out) out.textContent = formatSetting(key, settings[key]); };
+    render();
+    el.addEventListener('input', () => {
+      settings[key] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? Number(el.value) : el.value);
+      render();
+      saveSettings();
+      if (key === 'onDevice' && el.checked) enableOnDevice();
+    });
+  }
+
+  // script text
+  scriptEl.value = localStorage.getItem(SCRIPT_KEY) || '';
+  const onScriptChange = () => {
+    updateStats();
+    try { localStorage.setItem(SCRIPT_KEY, scriptEl.value); } catch { /* quota */ }
+  };
+  scriptEl.addEventListener('input', onScriptChange);
+  updateStats();
+
+  $('file-input').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f) loadFile(f);
+    e.target.value = '';
+  });
+  $('sample-btn').addEventListener('click', () => { scriptEl.value = SAMPLE; onScriptChange(); });
+  $('clear-btn').addEventListener('click', () => { scriptEl.value = ''; onScriptChange(); scriptEl.focus(); });
+  $('start-btn').addEventListener('click', startPrompter);
+
+  // drag & drop a file anywhere on the setup page
+  const overlay = $('drop-overlay');
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; overlay.hidden = false; e.preventDefault(); } });
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; overlay.hidden = true; } });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0; overlay.hidden = true;
+    const f = e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  // capability warnings
+  const warn = $('support-warning');
+  if (!isSpeechSupported()) {
+    warn.hidden = false;
+    warn.textContent = 'This browser has no speech recognition, so voice control will not work. Use Chrome (Android, desktop) or Safari (iPhone/iPad, Mac). You can still scroll by hand with the on-screen buttons or the arrow keys.';
+  } else if (!window.isSecureContext) {
+    warn.hidden = false;
+    warn.textContent = 'The microphone only works over HTTPS or on localhost. Open this page through your Netlify URL (https://…) or http://localhost.';
+  }
+  if (!isOnDeviceSupported()) {
+    $('onDevice-wrap').hidden = true;
+    settings.onDevice = false;
+  }
+}
+
+function hasFiles(e) { return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'); }
+
+function formatSetting(key, v) {
+  switch (key) {
+    case 'fontSize': return `${v}px`;
+    case 'lineHeight': return Number(v).toFixed(2);
+    case 'margin': return `${v}%`;
+    case 'readingLine': return `${v}% from top`;
+    default: return String(v);
+  }
+}
+
+function updateStats() {
+  const n = tokenize(scriptEl.value).filter((t) => t.isWord).length;
+  const mins = n / 140; // average speaking pace
+  $('script-stats').textContent = `${n} word${n === 1 ? '' : 's'}${n ? ` · about ${mins < 1 ? '<1' : Math.round(mins)} min at a normal pace` : ''}`;
+}
+
+async function loadFile(file) {
+  try {
+    let text = await file.text();
+    if (/\.srt$/i.test(file.name)) text = stripSrt(text);
+    // strip common markdown syntax so it is not read aloud
+    if (/\.(md|markdown)$/i.test(file.name)) text = stripMarkdown(text);
+    scriptEl.value = text.replace(/^﻿/, '');
+    scriptEl.dispatchEvent(new Event('input'));
+  } catch (err) {
+    alert(`Could not read the file: ${err.message}`);
+  }
+}
+
+function stripSrt(t) {
+  return t.split(/\r?\n/).filter((l) => !/^\d+$/.test(l.trim()) && !/-->/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+function stripMarkdown(t) {
+  return t
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]+/g, '')
+    .replace(/^\s*[-+>]\s+/gm, '');
+}
+
+// ------------------------------------------------------------------ prompter
+const prompterEl = $('prompter');
+const stageEl = $('stage');
+const viewportEl = $('viewport');
+const textEl = $('text');
+const statusEl = $('status');
+const micBtn = $('mic-btn');
+const micDot = $('mic-dot');
+const transcriptEl = $('transcript');
+const controlsEl = $('controls');
+
+let tokens = [];
+let spans = [];
+let tracker = null;
+let shownCursor = -1;
+let totalWords = 0;
+let wordOrdinal = []; // token index -> number of words before it
+let scroller = null;
+
+function startPrompter() {
+  const text = scriptEl.value.trim();
+  if (!text) {
+    scriptEl.focus();
+    scriptEl.placeholder = 'Add some text first: open a file or paste your script here.';
+    return;
+  }
+  tokens = tokenize(text);
+  tracker = new SpeechTracker(tokens, matchOptions());
+  phonetics.request(tracker.model.says); // pronounce the script in the background
+  renderText();
+  scroller = new PhraseScroller(textEl, viewportEl, tokens, spans);
+  applyLook();
+
+  $('setup').hidden = true;
+  prompterEl.hidden = false;
+  shownCursor = -1;
+  setCursor(tracker.cursor, true);
+  showControls();
+  requestWakeLock();
+  history.pushState({ prompter: true }, '');
+
+  if (isSpeechSupported() && window.isSecureContext) {
+    setStatus('Tap 🎤 and start reading');
+  } else {
+    micBtn.disabled = true;
+    setStatus(isSpeechSupported() ? 'Microphone needs HTTPS' : 'No speech recognition: use the arrows', true);
+  }
+}
+
+function exitPrompter() {
+  speech.stop();
+  releaseWakeLock();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  prompterEl.hidden = true;
+  $('setup').hidden = false;
+}
+
+function matchOptions() {
+  return { fuzziness: Number(settings.fuzziness), phones: phonetics.lookup };
+}
+
+// Pronunciations arrive from a worker; each batch can confirm words already heard.
+const phonetics = new Phonetics({
+  onUpdate() {
+    if (!tracker) return;
+    const before = tracker.cursor;
+    const after = tracker.phonesChanged();
+    if (after !== before) setCursor(after);
+  },
+});
+
+function renderText() {
+  textEl.textContent = '';
+  spans = new Array(tokens.length);
+  wordOrdinal = new Array(tokens.length + 1);
+  const frag = document.createDocumentFragment();
+  let count = 0;
+  let pendingNewlines = 0;
+  tokens.forEach((tok, i) => {
+    wordOrdinal[i] = count;
+    if (tok.newline) { pendingNewlines++; return; }
+    if (pendingNewlines) {
+      frag.appendChild(document.createElement('br'));
+      if (pendingNewlines > 1) {
+        const p = document.createElement('span');
+        p.className = 'para';
+        frag.appendChild(p);
+      }
+      pendingNewlines = 0;
+    } else if (i > 0 && frag.lastChild && !tokens[i - 1].joinNext) {
+      frag.appendChild(document.createTextNode(' '));
+    }
+    const s = document.createElement('span');
+    s.className = tok.isWord ? 'w' : 'w p';
+    s.textContent = tok.text;
+    s.dataset.i = i;
+    spans[i] = s;
+    frag.appendChild(s);
+    if (tok.isWord) count++;
+  });
+  wordOrdinal[tokens.length] = count;
+  totalWords = count;
+  const end = document.createElement('span');
+  end.className = 'end-mark';
+  end.textContent = '• • •  END  • • •';
+  frag.appendChild(end);
+  textEl.appendChild(frag);
+}
+
+function applyLook() {
+  const r = document.documentElement.style;
+  r.setProperty('--p-font', `${settings.fontSize}px`);
+  r.setProperty('--p-lh', settings.lineHeight);
+  r.setProperty('--p-margin', `${settings.margin}vw`);
+  r.setProperty('--p-reading', `${settings.readingLine}%`);
+  const themes = {
+    dark: ['#000', '#fff', 'rgba(255,255,255,.32)', '#ffcc33'],
+    yellow: ['#000', '#ffd84d', 'rgba(255,216,77,.3)', '#ffffff'],
+    light: ['#fff', '#111', 'rgba(0,0,0,.3)', '#c2410c'],
+  };
+  const [bg, ink, read, cur] = themes[settings.theme] || themes.dark;
+  r.setProperty('--p-bg', bg);
+  r.setProperty('--p-ink', ink);
+  r.setProperty('--p-read', read);
+  r.setProperty('--p-current', cur);
+  prompterEl.classList.toggle('theme-light', settings.theme === 'light');
+  prompterEl.classList.toggle('no-dim', !settings.dimRead);
+  stageEl.classList.toggle('mirror-h', !!settings.mirrorH);
+  stageEl.classList.toggle('mirror-v', !!settings.mirrorV);
+  $('mirror-btn').classList.toggle('active', !!settings.mirrorH);
+  transcriptEl.hidden = !settings.showTranscript;
+  if (tracker) tracker.setOptions(matchOptions());
+}
+
+/** Update highlight classes and scroll so the cursor sits on the reading line. */
+function setCursor(c, instant = false) {
+  const prev = shownCursor;
+  shownCursor = c;
+  if (prev === -1) {
+    spans.forEach((s, i) => { if (s) { s.classList.toggle('read', i < c); s.classList.remove('current'); } });
+  } else {
+    const lo = Math.min(prev, c);
+    const hi = Math.max(prev, c);
+    for (let i = lo; i <= hi && i < spans.length; i++) {
+      const s = spans[i];
+      if (!s) continue;
+      s.classList.toggle('read', i < c);
+      s.classList.remove('current');
+    }
+  }
+  if (spans[c]) spans[c].classList.add('current');
+  scrollToCursor(instant);
+  const done = wordOrdinal[Math.min(c, tokens.length)] || 0;
+  $('progress-bar').style.width = `${totalWords ? (done / totalWords) * 100 : 0}%`;
+  if (c >= tokens.length) {
+    setStatus('Finished: end of script');
+  } else if (statusEl.textContent.startsWith('Finished')) {
+    setStatus(speech.listening ? 'Listening' : 'Paused');
+  }
+}
+
+function scrollToCursor(instant = false) {
+  if (scroller) scroller.scrollTo(shownCursor, settings.readingLine, instant);
+}
+
+function jumpTo(i) {
+  if (!tracker) return;
+  const c = tracker.jumpTo(Math.max(0, Math.min(i, tokens.length)));
+  setCursor(c);
+}
+
+function wordStep(dir) {
+  if (!tracker) return;
+  const c = tracker.cursor;
+  if (dir > 0) jumpTo(nextWordIndex(tokens, c + 1));
+  else {
+    const p = prevWordIndex(tokens, c);
+    jumpTo(p < 0 ? 0 : p);
+  }
+}
+
+/** Move to the first word of the next/previous visual line. */
+function lineStep(dir) {
+  if (!tracker) return;
+  const c = Math.min(tracker.cursor, tokens.length - 1);
+  const cur = spans[c] || spans[prevWordIndex(tokens, tokens.length)];
+  if (!cur) return;
+  const top = cur.offsetTop;
+  if (dir > 0) {
+    for (let i = c + 1; i < spans.length; i++) {
+      if (spans[i] && tokens[i].isWord && spans[i].offsetTop > top + 2) return jumpTo(i);
+    }
+    return jumpTo(tokens.length);
+  }
+  // find start of previous line
+  let prevTop = null;
+  for (let i = c - 1; i >= 0; i--) {
+    const s = spans[i];
+    if (!s || !tokens[i].isWord) continue;
+    if (prevTop === null) {
+      if (s.offsetTop < top - 2) prevTop = s.offsetTop;
+    } else if (s.offsetTop < prevTop - 2) {
+      return jumpTo(nextWordIndex(tokens, i + 1));
+    }
+  }
+  return jumpTo(0);
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.classList.toggle('error', isError);
+}
+
+// ------------------------------------------------------------------ speech
+// The recognition itself lives in voice/recognizer.js; this only connects it
+// to the tracker and the prompter UI.
+const speech = new Recognizer({
+  config: () => ({ lang: settings.lang, interim: !!settings.interim, onDevice: !!settings.onDevice }),
+  onStatus: (msg, isError) => setStatus(msg, isError),
+  onListeningChange(listening, error) {
+    micBtn.classList.toggle('on', listening);
+    micDot.classList.toggle('on', listening);
+    if (!listening) micDot.classList.remove('heard');
+    micBtn.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening');
+    if (error) setStatus(error, true);
+    else if (!listening && tracker && tracker.cursor < tokens.length) setStatus('Paused');
+  },
+  onSession: () => { if (tracker) tracker.resetSession(); },
+  onResults(results) {
+    if (!tracker) return;
+    for (const { key, alternatives, isFinal } of results) {
+      const before = tracker.cursor;
+      const after = tracker.update(key, alternatives);
+      if (after !== before) {
+        setCursor(after);
+        flashHeard();
+      }
+      if (isFinal) tracker.finish(key);
+    }
+    const latest = results[results.length - 1].transcript;
+    if (latest && settings.showTranscript) transcriptEl.textContent = latest.trim();
+    if (tracker.cursor >= tokens.length) setStatus('Finished: end of script');
+  },
+});
+
+let heardTimer = null;
+function flashHeard() {
+  micDot.classList.add('heard');
+  clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => micDot.classList.remove('heard'), 250);
+}
+
+async function enableOnDevice() {
+  const res = await prepareOnDevice(settings.lang);
+  if (res.ok) return;
+  if (res.message) alert(res.message);
+  $('onDevice').checked = false;
+  settings.onDevice = false;
+  saveSettings();
+}
+
+// ------------------------------------------------------------------ controls
+let hideTimer = null;
+function showControls() {
+  controlsEl.classList.add('visible');
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => { if (speech.listening) controlsEl.classList.remove('visible'); }, 4000);
+}
+function toggleControls() {
+  if (controlsEl.classList.contains('visible')) {
+    controlsEl.classList.remove('visible');
+    clearTimeout(hideTimer);
+  } else showControls();
+}
+
+function initPrompterControls() {
+  micBtn.addEventListener('click', () => { speech.toggle(); showControls(); });
+  $('exit-btn').addEventListener('click', () => history.back());
+  $('restart-btn').addEventListener('click', () => { jumpTo(0); showControls(); });
+  $('word-prev').addEventListener('click', () => { wordStep(-1); showControls(); });
+  $('word-next').addEventListener('click', () => { wordStep(1); showControls(); });
+  $('line-prev').addEventListener('click', () => { lineStep(-1); showControls(); });
+  $('line-next').addEventListener('click', () => { lineStep(1); showControls(); });
+  $('font-up').addEventListener('click', () => changeFont(4));
+  $('font-down').addEventListener('click', () => changeFont(-4));
+  $('mirror-btn').addEventListener('click', () => {
+    settings.mirrorH = !settings.mirrorH;
+    $('mirrorH').checked = settings.mirrorH;
+    saveSettings();
+    applyLook();
+    showControls();
+  });
+  const fsBtn = $('fullscreen-btn');
+  if (!document.documentElement.requestFullscreen) fsBtn.hidden = true;
+  fsBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else prompterEl.requestFullscreen?.().catch(() => {});
+    showControls();
+  });
+
+  // tap = toggle controls; double-tap on a word = jump there
+  let lastTap = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let singleTimer = null;
+  viewportEl.addEventListener('pointerup', (e) => {
+    const now = performance.now();
+    const near = Math.hypot(e.clientX - lastX, e.clientY - lastY) < 40;
+    if (now - lastTap < 320 && near) {
+      clearTimeout(singleTimer);
+      lastTap = 0;
+      const w = e.target.closest && e.target.closest('.w');
+      if (w) jumpTo(Number(w.dataset.i));
+      return;
+    }
+    lastTap = now; lastX = e.clientX; lastY = e.clientY;
+    clearTimeout(singleTimer);
+    singleTimer = setTimeout(toggleControls, 330);
+  });
+  viewportEl.addEventListener('dblclick', (e) => e.preventDefault());
+
+  // keyboard / bluetooth presentation remotes
+  window.addEventListener('keydown', (e) => {
+    if (prompterEl.hidden) return;
+    if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    const k = e.key;
+    let handled = true;
+    if (k === ' ' || k === 'Enter') speech.toggle();
+    else if (k === 'ArrowRight' || k === 'PageDown') wordStep(1);
+    else if (k === 'ArrowLeft' || k === 'PageUp') wordStep(-1);
+    else if (k === 'ArrowDown') lineStep(1);
+    else if (k === 'ArrowUp') lineStep(-1);
+    else if (k === 'Home') jumpTo(0);
+    else if (k === 'm' || k === 'M') $('mirror-btn').click();
+    else if (k === '+' || k === '=') changeFont(4);
+    else if (k === '-') changeFont(-4);
+    else if (k === 'Escape') history.back();
+    else handled = false;
+    if (handled) e.preventDefault();
+  });
+
+  window.addEventListener('popstate', () => { if (!prompterEl.hidden) exitPrompter(); });
+  window.addEventListener('resize', () => { if (!prompterEl.hidden) scrollToCursor(true); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !prompterEl.hidden) requestWakeLock();
+  });
+}
+
+function changeFont(delta) {
+  settings.fontSize = Math.max(20, Math.min(140, settings.fontSize + delta));
+  $('fontSize').value = settings.fontSize;
+  $('fontSize-out').textContent = formatSetting('fontSize', settings.fontSize);
+  saveSettings();
+  applyLook();
+  scrollToCursor(true);
+  showControls();
+}
+
+// ------------------------------------------------------------------ wake lock
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch { /* not allowed: fine */ }
+}
+function releaseWakeLock() {
+  if (wakeLock) wakeLock.release().catch(() => {});
+  wakeLock = null;
+}
+
+// ------------------------------------------------------------------ boot
+initSetup();
+initPrompterControls();
+
+if ('serviceWorker' in navigator && window.isSecureContext && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
