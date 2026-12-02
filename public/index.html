@@ -37,6 +37,21 @@
       <p class="hint" id="script-stats">0 words</p>
     </section>
 
+    <section class="card" id="takes-card" hidden>
+      <div class="card-head">
+        <h2>Takes</h2>
+        <select id="take-select" aria-label="Take"></select>
+      </div>
+      <textarea id="take-text" spellcheck="false" aria-label="Transcript of the take"></textarea>
+      <div class="row gap take-actions">
+        <button id="take-use" class="btn" type="button">Use as script</button>
+        <button id="take-points" class="btn ghost" type="button">Back to its points</button>
+        <button id="take-download" class="btn ghost" type="button">Download .txt</button>
+        <button id="take-delete" class="btn ghost" type="button">Delete</button>
+      </div>
+      <p class="hint">What you said, one line per pause. Fix it here (edits are kept), then use it as the script to read it back.</p>
+    </section>
+
     <section class="card">
       <h2>Settings</h2>
       <div class="grid">
@@ -82,6 +97,7 @@
         <label class="toggle"><input id="interim" type="checkbox"><span>React instantly (use partial speech results)</span></label>
         <label class="toggle"><input id="showTranscript" type="checkbox"><span>Show what the microphone hears</span></label>
         <label class="toggle"><input id="dimRead" type="checkbox"><span>Dim words already read</span></label>
+        <label class="toggle"><input id="recordTake" type="checkbox"><span>Record the take (keep what you say as text, to read it back later)</span></label>
         <label class="toggle" id="onDevice-wrap"><input id="onDevice" type="checkbox"><span>On-device recognition (private, offline, if your browser supports it)</span></label>
       </div>
     </section>
@@ -110,6 +126,7 @@
       <div class="ctrl-top">
         <button class="icon-btn" id="exit-btn" type="button" aria-label="Back to setup">✕</button>
         <span id="status">Ready</span>
+        <span id="rec-badge" hidden>REC</span>
         <span class="spacer"></span>
         <button class="icon-btn" id="font-down" type="button" aria-label="Smaller text">A−</button>
         <button class="icon-btn" id="font-up" type="button" aria-label="Bigger text">A+</button>

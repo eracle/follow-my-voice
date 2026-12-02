@@ -14,7 +14,7 @@ A teleprompter that listens through the microphone and **follows your voice word
 
 ```bash
 npm start            # http://localhost:8080 (the mic works on localhost)
-npm test             # unit tests for the voice-matching modules (public/voice)
+npm test             # unit tests for the voice-matching modules (public/voice) and take recording
 ```
 
 To use it **from your phone on the same Wi‑Fi**, browsers require HTTPS for the microphone:
@@ -54,6 +54,17 @@ Prompter controls:
 | Text size | A+ / A− | `+` `-` |
 | Exit | ✕ / back button | `Esc` |
 
+### Record a take, then read it back
+
+For a freestyle take over a few points: turn on **Record the take** in Settings and run the prompter as usual. A red **REC** shows in the top bar. Everything the recognizer hears is kept as text, including ad-libs that never move the cursor, from the moment you start the prompter until you leave it. Pausing the mic or jumping around keeps recording, in order.
+
+When you leave the prompter, the transcript opens in the **Takes** card on the setup screen:
+
+- One line per pause (the recognizer ends a result where you stop to breathe), first letter capitalized, no other punctuation. A blank line marks each place where the cursor moved to the next part (blank-line-separated paragraph) of the script, which with a `prompter.txt` means after each move-on phrase.
+- Edit it in place to fix misheard words or cut a bad attempt; edits are kept.
+- **Use as script** loads it into the script box for a read-back run. **Back to its points** loads the script the take was recorded over. **Download .txt** saves it as `take-YYYY-MM-DD-HHMM.txt`.
+- The last 10 takes are kept in the browser (`localStorage`); pick one from the list. Turn recording off for the read-back run unless you want that run kept too.
+
 ### How matching behaves
 
 The prompter follows several guesses of where you are in the script at once and moves only when they agree. Words count when they **sound** like the script word, so "there" heard for "their", "right" for "write", "twenty one" for "21" and "second" for "2nd" match at once. If the recognizer garbles a word beyond that (an unusual name), the prompter moves past it as soon as you have read the next few words. A single stray word never makes it jump. Ad-libs and filler ("um", "so") are ignored. If you skip ahead to another passage, it finds you again after a few words, as long as that passage contains a less common word.
@@ -81,6 +92,7 @@ The app itself runs entirely in your browser. There's no server, and your script
 public/            the whole app (what Netlify serves)
   index.html       setup screen + prompter screen
   app.js           UI only: setup screen, rendering, scrolling, controls
+  take.js          recording a take as text, and the history of takes (tested)
   voice/           everything that turns your voice into cursor movement
     recognizer.js  Web Speech API wrapper (auto-restart, retries, errors)
     tracker.js     SpeechTracker: recognition results -> cursor (tested)
@@ -174,7 +186,7 @@ Prior art looked at while designing this: [Textream](https://github.com/f/textre
 
 ## Status
 
-- The beam search and sound matching are covered by unit tests (`npm test`, 32 tests; they run the real eSpeak NG in Node). The worker was checked in headless Chrome under the production CSP. Neither **has been tried with real speech on a device yet**. The first step is testing with real speech, especially scripts that used to get stuck.
+- The beam search and sound matching are covered by unit tests (`npm test`, 33 tests in `test/voice.test.js`; they run the real eSpeak NG in Node). Take recording has its own (`test/take.test.js`). The worker was checked in headless Chrome under the production CSP. Neither **has been tried with real speech on a device yet**. The first step is testing with real speech, especially scripts that used to get stuck.
 - The app is English only. A saved non-English language falls back to English.
 - **License:** `vendor/phonemizer.js` is published under Apache-2.0 (`vendor/phonemizer.LICENSE`), but it contains eSpeak NG, which is GPL-3.0-or-later. Distributing the app with it likely brings GPL obligations.
 - The Strict/Tolerant setting was removed. An old `strictness` value saved in `localStorage` is ignored.

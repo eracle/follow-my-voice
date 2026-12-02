@@ -1,6 +1,6 @@
 // Offline app shell: network first (fresh deploys show up at once), cache as fallback.
-const CACHE = 'vtp-v9';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scroll.js',
+const CACHE = 'vtp-v10';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scroll.js', 'take.js',
   'voice/text.js', 'voice/similarity.js', 'voice/phonetic.js', 'voice/beam.js', 'voice/tracker.js',
   'voice/recognizer.js', 'voice/phonetics.js', 'voice/phonetics-worker.js', 'vendor/phonemizer.js',
   'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];

@@ -56,7 +56,7 @@ body {
 .row { display: flex; align-items: center; }
 .gap { gap: 8px; flex-wrap: wrap; }
 
-textarea#script {
+textarea#script, textarea#take-text {
   width: 100%;
   min-height: 34vh;
   resize: vertical;
@@ -68,7 +68,9 @@ textarea#script {
   font: 17px/1.55 inherit;
   font-family: inherit;
 }
-textarea#script:focus, select:focus, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+textarea#take-text { min-height: 24vh; }
+.take-actions { margin-top: 10px; }
+textarea#script:focus, textarea#take-text:focus, select:focus, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 .center { text-align: center; }
@@ -216,6 +218,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .spacer { flex: 1; }
 #status { font-size: 14px; color: #c9c9d2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #status.error { color: #ff9a9a; }
+#rec-badge { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: #fff; background: #d33; border-radius: 4px; padding: 2px 6px; flex: none; }
 .icon-btn {
   min-width: 44px; height: 44px; padding: 0 10px;
   border-radius: 12px; border: 1px solid #33333d;

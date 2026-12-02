@@ -1,5 +1,8 @@
 import { tokenize, nextWordIndex, prevWordIndex } from './voice/text.js';
 import { PhraseScroller } from './scroll.js';
+import {
+  partIndex, TakeRecorder, TakeHistory, takeFileName,
+} from './take.js';
 import { SpeechTracker } from './voice/tracker.js';
 import { Phonetics } from './voice/phonetics.js';
 import {
@@ -35,6 +38,7 @@ const DEFAULTS = {
   showTranscript: true,
   dimRead: true,
   onDevice: false,
+  recordTake: false,
 };
 const STORAGE_KEY = 'vtp.settings.v1';
 const SCRIPT_KEY = 'vtp.script.v1';
@@ -169,6 +173,78 @@ function stripMarkdown(t) {
     .replace(/^\s*[-+>]\s+/gm, '');
 }
 
+// ------------------------------------------------------------------ takes
+// A recorded take is kept on leaving the prompter and shown here, to fix,
+// download, or load as the script for a read-back run.
+const takes = new TakeHistory(localStorage);
+const takeSelect = $('take-select');
+const takeText = $('take-text');
+
+function initTakes() {
+  takeSelect.addEventListener('change', () => showTake(Number(takeSelect.value)));
+  takeText.addEventListener('input', () => takes.update(selectedTakeId(), takeText.value));
+  $('take-use').addEventListener('click', () => setScript(takeText.value));
+  $('take-points').addEventListener('click', () => {
+    const t = takes.get(selectedTakeId());
+    if (t) setScript(t.script);
+  });
+  $('take-download').addEventListener('click', downloadTake);
+  $('take-delete').addEventListener('click', () => {
+    if (!confirm('Delete this take?')) return;
+    takes.remove(selectedTakeId());
+    renderTakes();
+  });
+  renderTakes();
+}
+
+function selectedTakeId() { return Number(takeSelect.value); }
+
+/** Fill the take list and show `id` (default: the newest). Hidden when there are none. */
+function renderTakes(id) {
+  $('takes-card').hidden = takes.takes.length === 0;
+  takeSelect.textContent = '';
+  for (const t of takes.takes) {
+    const n = tokenize(t.text).filter((tok) => tok.isWord).length;
+    const when = new Date(t.id).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    takeSelect.add(new Option(`${when} · ${n} words`, t.id));
+  }
+  if (takes.takes.length) showTake(id ?? takes.takes[0].id);
+}
+
+function showTake(id) {
+  const t = takes.get(id);
+  if (!t) return;
+  takeSelect.value = String(id);
+  takeText.value = t.text;
+}
+
+/** Save the take just recorded, if anything was said, and open it. */
+function keepTake() {
+  if (!take) return;
+  const recorded = take;
+  take = null;
+  if (recorded.isEmpty) return;
+  const saved = takes.add(recorded.text(), takeScript);
+  renderTakes(saved.id);
+  $('takes-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function downloadTake() {
+  const id = selectedTakeId();
+  const url = URL.createObjectURL(new Blob([takeText.value], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = takeFileName(id);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function setScript(text) {
+  scriptEl.value = text;
+  scriptEl.dispatchEvent(new Event('input'));
+  scriptEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 // ------------------------------------------------------------------ prompter
 const prompterEl = $('prompter');
 const stageEl = $('stage');
@@ -187,6 +263,8 @@ let shownCursor = -1;
 let totalWords = 0;
 let wordOrdinal = []; // token index -> number of words before it
 let scroller = null;
+let take = null; // TakeRecorder while a take is recorded
+let takeScript = ''; // the script on the prompter during that take
 
 function startPrompter() {
   const text = scriptEl.value.trim();
@@ -197,6 +275,9 @@ function startPrompter() {
   }
   tokens = tokenize(text);
   tracker = new SpeechTracker(tokens, matchOptions());
+  take = settings.recordTake ? new TakeRecorder(partIndex(tokens), tracker.cursor) : null;
+  takeScript = text;
+  $('rec-badge').hidden = !take;
   phonetics.request(tracker.model.says); // pronounce the script in the background
   renderText();
   scroller = new PhraseScroller(textEl, viewportEl, tokens, spans);
@@ -224,6 +305,7 @@ function exitPrompter() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   prompterEl.hidden = true;
   $('setup').hidden = false;
+  keepTake();
 }
 
 function matchOptions() {
@@ -337,6 +419,7 @@ function scrollToCursor(instant = false) {
 function jumpTo(i) {
   if (!tracker) return;
   const c = tracker.jumpTo(Math.max(0, Math.min(i, tokens.length)));
+  take?.jumped(c);
   setCursor(c);
 }
 
@@ -391,28 +474,46 @@ const speech = new Recognizer({
   onListeningChange(listening, error) {
     micBtn.classList.toggle('on', listening);
     micDot.classList.toggle('on', listening);
-    if (!listening) micDot.classList.remove('heard');
+    if (!listening) {
+      micDot.classList.remove('heard');
+      flushOpenSpeech();
+    }
     micBtn.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening');
     if (error) setStatus(error, true);
     else if (!listening && tracker && tracker.cursor < tokens.length) setStatus('Paused');
   },
-  onSession: () => { if (tracker) tracker.resetSession(); },
+  onSession: () => {
+    flushOpenSpeech();
+    if (tracker) tracker.resetSession();
+  },
   onResults(results) {
     if (!tracker) return;
-    for (const { key, alternatives, isFinal } of results) {
+    for (const { key, transcript, alternatives, isFinal } of results) {
       const before = tracker.cursor;
       const after = tracker.update(key, alternatives);
       if (after !== before) {
         setCursor(after);
         flashHeard();
       }
-      if (isFinal) tracker.finish(key);
+      if (isFinal) {
+        tracker.finish(key);
+        openSpeech.delete(key);
+        take?.add(transcript, tracker.cursor);
+      } else openSpeech.set(key, transcript);
     }
     const latest = results[results.length - 1].transcript;
     if (latest && settings.showTranscript) transcriptEl.textContent = latest.trim();
     if (tracker.cursor >= tokens.length) setStatus('Finished: end of script');
   },
 });
+
+// Interim results not yet final. Stopping the mic aborts recognition, which
+// drops them, so the take keeps what they said so far.
+const openSpeech = new Map();
+function flushOpenSpeech() {
+  if (take && tracker) for (const transcript of openSpeech.values()) take.add(transcript, tracker.cursor);
+  openSpeech.clear();
+}
 
 let heardTimer = null;
 function flashHeard() {
@@ -544,6 +645,7 @@ function releaseWakeLock() {
 
 // ------------------------------------------------------------------ boot
 initSetup();
+initTakes();
 initPrompterControls();
 
 if ('serviceWorker' in navigator && window.isSecureContext && location.protocol === 'https:') {
