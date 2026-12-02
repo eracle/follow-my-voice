@@ -145,7 +145,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   letter-spacing: .005em;
   overflow-wrap: break-word;
   will-change: transform;
-  transition: transform .35s cubic-bezier(.2, .7, .2, 1);
+  transition: transform .9s cubic-bezier(.45, 0, .25, 1);
 }
 #text .w { transition: color .15s, opacity .15s; border-radius: .12em; }
 #text .w.read { color: var(--p-read); }
