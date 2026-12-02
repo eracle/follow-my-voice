@@ -4,7 +4,7 @@
 
 A teleprompter that listens through the microphone and **follows your voice word by word through the script**. If you pause, it waits for you. If you go off script, it waits until you come back. If the recognizer misses a word, it moves past it once you have read on.
 
-- Loads a plain text file (`.txt`, `.md`, `.srt`). You can also paste text or drag a file onto the page.
+- Loads a plain text file (`.txt`, `.md`, `.srt`). You can also paste text, drag a file onto the page, or open a link that carries the script (`npm run link`, below).
 - Mirror mode (horizontal and/or vertical) for teleprompter glass.
 - Works on phones: big touch controls, keeps the screen awake, and can be installed to the home screen (PWA).
 - English only (US, UK, Australian, Indian accents for the recognizer). Words are matched by how they sound, so other languages would need their own pronunciation data.
@@ -14,7 +14,7 @@ A teleprompter that listens through the microphone and **follows your voice word
 
 ```bash
 npm start            # http://localhost:8080 (the mic works on localhost)
-npm test             # unit tests for the voice-matching modules (public/voice) and take recording
+npm test             # unit tests for the voice-matching modules (public/voice), take recording and script links
 ```
 
 To use it **from your phone on the same Wi‑Fi**, browsers require HTTPS for the microphone:
@@ -22,6 +22,23 @@ To use it **from your phone on the same Wi‑Fi**, browsers require HTTPS for th
 ```bash
 npm run start:https  # https://<your-computer-IP>:8443 (self-signed cert, accept the warning once)
 ```
+
+### Saved scripts
+
+```bash
+npm run add -- script.txt "01 — My first video"
+```
+
+copies the script into `public/scripts/` and lists it in `public/scripts/index.json`, newest first. After the next deploy, the **Saved scripts…** list on the setup screen offers it: pick one and it fills the script box. That's the easy way on a phone. Adding the same title again replaces that script. When `index.json` is missing or empty, the list stays hidden.
+
+### Open a script from a link
+
+```bash
+npm run link -- script.txt                          # http://localhost:8080/#script=…
+npm run link -- script.txt https://<site>.netlify.app/
+```
+
+prints a link that opens the app with the script already in the script box. The script travels in the URL fragment (`#script=…`), which the browser never sends to the server, so it stays on your device. A tab that is already open takes a new link pasted into its address bar. Once loaded, the fragment is cleared, so a reload keeps your edits.
 
 ## Deploy to Netlify
 
@@ -93,6 +110,9 @@ public/            the whole app (what Netlify serves)
   index.html       setup screen + prompter screen
   app.js           UI only: setup screen, rendering, scrolling, controls
   take.js          recording a take as text, and the history of takes (tested)
+  link.js          a script carried in the URL fragment (tested)
+  library.js       the saved-scripts list read from scripts/index.json (tested)
+  scripts/         saved scripts and their index.json, added with npm run add
   voice/           everything that turns your voice into cursor movement
     recognizer.js  Web Speech API wrapper (auto-restart, retries, errors)
     tracker.js     SpeechTracker: recognition results -> cursor (tested)
@@ -106,6 +126,8 @@ public/            the whole app (what Netlify serves)
   styles.css
   sw.js, manifest.webmanifest, icons   (offline/PWA)
 server.js          zero-dependency local server (HTTP or self-signed HTTPS)
+link.js            npm run link: print a link that opens the app with a script loaded
+add.js             npm run add: add a script to the saved-scripts list
 test/              node --test unit tests
 netlify.toml
 ```

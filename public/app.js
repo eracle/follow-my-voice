@@ -3,6 +3,8 @@ import { PhraseScroller } from './scroll.js';
 import {
   partIndex, TakeRecorder, TakeHistory, takeFileName,
 } from './take.js';
+import { scriptFromHash } from './link.js';
+import { LIBRARY_DIR, LIBRARY_INDEX, parseLibrary } from './library.js';
 import { SpeechTracker } from './voice/tracker.js';
 import { Phonetics } from './voice/phonetics.js';
 import {
@@ -90,6 +92,9 @@ function initSetup() {
   };
   scriptEl.addEventListener('input', onScriptChange);
   updateStats();
+  loadScriptFromHash();
+  window.addEventListener('hashchange', loadScriptFromHash);
+  initLibrary();
 
   $('file-input').addEventListener('change', (e) => {
     const f = e.target.files && e.target.files[0];
@@ -158,6 +163,51 @@ async function loadFile(file) {
   } catch (err) {
     alert(`Could not read the file: ${err.message}`);
   }
+}
+
+// Opened from a link made by `npm run link`: take its script, then drop it
+// from the address bar so a reload keeps later edits instead of the link's.
+function loadScriptFromHash() {
+  const text = scriptFromHash(location.hash);
+  if (text === null) return;
+  scriptEl.value = text;
+  scriptEl.dispatchEvent(new Event('input'));
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+// ── Script library ──
+
+// Offer the scripts listed in scripts/index.json; the list stays hidden when
+// there is none (a fresh deployment, or offline with nothing cached).
+async function initLibrary() {
+  const select = $('library');
+  let entries;
+  try {
+    const res = await fetch(LIBRARY_INDEX, { cache: 'no-cache' });
+    if (!res.ok) return;
+    entries = parseLibrary(await res.json());
+  } catch {
+    return;
+  }
+  if (!entries.length) return;
+  select.add(new Option('Saved scripts…', ''));
+  for (const { title, file } of entries) select.add(new Option(title, file));
+  select.hidden = false;
+  select.addEventListener('change', () => loadLibraryScript(select));
+}
+
+async function loadLibraryScript(select) {
+  const file = select.value;
+  if (!file) return;
+  try {
+    const res = await fetch(`${LIBRARY_DIR}/${file}`, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    scriptEl.value = (await res.text()).replace(/^﻿/, '');
+    scriptEl.dispatchEvent(new Event('input'));
+  } catch (err) {
+    alert(`Could not load the script: ${err.message}`);
+  }
+  select.value = '';
 }
 
 function stripSrt(t) {
