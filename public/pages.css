@@ -1,0 +1,24 @@
+/* The script templates and other reading pages (build-pages.js), on top of styles.css. */
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: calc(20px + var(--safe-top)) 16px calc(40px + var(--safe-bottom));
+}
+.page a:not(.btn) { color: var(--accent); }
+.page h1 { font-size: clamp(26px, 5vw, 38px); line-height: 1.2; letter-spacing: -.02em; margin: 20px 0 0; }
+.page h2 { font-size: 20px; margin: 32px 0 8px; }
+.page li { margin-bottom: 8px; }
+.page .btn { text-decoration: none; }
+.page footer { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 12px; }
+.crumbs { font-size: 14px; color: var(--muted); }
+.script-text { font-size: 18px; line-height: 1.6; margin-top: 20px; }
+.script-text p { margin: 0 0 1em; }
+.script-text p:last-child { margin: 0; }
+.template-list { list-style: none; padding: 0; }
+.template-list li { margin-bottom: 16px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+caption { text-align: left; color: var(--muted); font-size: 14px; padding-bottom: 6px; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+tbody th { white-space: nowrap; }
+.page .demo { max-width: 100%; height: auto; border-radius: var(--radius); margin-top: 20px; }

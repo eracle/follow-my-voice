@@ -4,7 +4,7 @@
 
 **[Try it in your browser](https://follow-my-voice.netlify.app)**: nothing to install, no account.
 
-![The prompter highlighting each word of a script as a recorded voice reads it](docs/demo.gif)
+![The prompter highlighting each word of a script as a recorded voice reads it](public/demo.gif)
 
 *Recorded from the app, following JFK's 1961 inaugural address.*
 
@@ -124,7 +124,17 @@ netlify deploy --prod --dir=dist --site=<your site>
 
 Anyone with that site's address can read the scripts on it. The build asks search engines not to list it.
 
-`public/index.html`, `robots.txt` and `sitemap.xml` name https://follow-my-voice.netlify.app/; change it there if you deploy your own.
+`public/index.html`, `public/robots.txt` and `build-pages.js` name https://follow-my-voice.netlify.app/; change it there if you deploy your own, then run `npm run build:pages`.
+
+### Pages and sitemap
+
+The pages that describe the teleprompter, the ones under `/teleprompter-scripts/`, `/words-to-minutes/` and `sitemap.xml` are generated. Edit or add an entry in `pages/features.js` or `pages/templates.js`, then:
+
+```bash
+npm run build:pages
+```
+
+Commit the result: the site itself has no build step. `npm test` fails if the generated files are out of date.
 
 On another host, send the headers in `netlify.toml` too: the content security policy must allow `'wasm-unsafe-eval'` and connections to Hugging Face, and the two `Cross-Origin-*` headers let the recognizer use several threads (without them it runs on one, and answers later).
 

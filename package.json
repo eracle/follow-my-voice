@@ -10,6 +10,7 @@
     "start:https": "node server.js --https",
     "link": "node link.js",
     "add": "node add.js",
+    "build:pages": "node build-pages.js",
     "build:personal": "node build-personal.js",
     "test": "node --test test/*.test.js"
   },
