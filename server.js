@@ -4,6 +4,9 @@
 //   npm run start:https       -> https://<your-LAN-IP>:8443 so a phone on the same
 //                                Wi-Fi can use the microphone (self-signed cert,
 //                                accept the browser warning once).
+//
+// Files in personal/ (see README) are served over the ones in public/; add
+// --public to leave them out and see what a public deployment shows.
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -12,7 +15,8 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const REPO = path.dirname(fileURLToPath(import.meta.url));
+const ROOTS = (process.argv.includes('--public') ? ['public'] : ['personal', 'public']).map((d) => path.join(REPO, d));
 const useHttps = process.argv.includes('--https');
 const port = Number(process.env.PORT) || (useHttps ? 8443 : 8080);
 
@@ -24,7 +28,9 @@ const TYPES = {
   '.png': 'image/png',
   '.webmanifest': 'application/manifest+json',
   '.json': 'application/json',
+  '.wasm': 'application/wasm',
   '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml',
 };
 
 function handler(req, res) {
@@ -36,11 +42,12 @@ function handler(req, res) {
     return;
   }
   if (urlPath.endsWith('/')) urlPath += 'index.html';
-  const file = path.normalize(path.join(ROOT, urlPath));
-  if (!file.startsWith(ROOT + path.sep)) {
+  const files = ROOTS.map((root) => path.normalize(path.join(root, urlPath)));
+  if (!files.every((file, i) => file.startsWith(ROOTS[i] + path.sep))) {
     res.writeHead(403).end('Forbidden');
     return;
   }
+  const file = files.find((f) => fs.existsSync(f)) || files[0];
   fs.readFile(file, (err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
@@ -50,8 +57,10 @@ function handler(req, res) {
       'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
       'Permissions-Policy': 'microphone=(self)',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.hf.co; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       'X-Frame-Options': 'DENY',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
     });
     res.end(data);
   });
@@ -65,7 +74,7 @@ function lanAddresses() {
 }
 
 function loadOrCreateCert() {
-  const dir = path.join(path.dirname(ROOT), '.cert');
+  const dir = path.join(REPO, '.cert');
   const key = path.join(dir, 'key.pem');
   const cert = path.join(dir, 'cert.pem');
   if (!fs.existsSync(key) || !fs.existsSync(cert)) {

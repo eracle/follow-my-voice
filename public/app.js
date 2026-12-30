@@ -10,6 +10,10 @@ import { Phonetics } from './voice/phonetics.js';
 import {
   Recognizer, isSpeechSupported, isOnDeviceSupported, prepareOnDevice,
 } from './voice/recognizer.js';
+import { TinyAsrRecognizer, isTinyAsrSupported } from './voice/tinyasr-recognizer.js';
+import {
+  TakeAudio, audioExtension, loadAudio, saveAudio, pruneAudio,
+} from './take-audio.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,6 +31,7 @@ function guessLang() {
 }
 
 const DEFAULTS = {
+  engine: 'tinyasr',
   lang: guessLang(),
   fuzziness: '0.25',
   theme: 'dark',
@@ -47,6 +52,7 @@ const SCRIPT_KEY = 'vtp.script.v1';
 
 const settings = { ...DEFAULTS, ...safeJSON(localStorage.getItem(STORAGE_KEY)) };
 if (!isSupportedLang(settings.lang)) settings.lang = guessLang(); // saved before English-only
+if (!isTinyAsrSupported() && isSpeechSupported()) settings.engine = 'browser';
 if (settings.margin === 6) settings.margin = DEFAULTS.margin; // old default: too much side space on phones
 
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -81,6 +87,7 @@ function initSetup() {
       render();
       saveSettings();
       if (key === 'onDevice' && el.checked) enableOnDevice();
+      if (key === 'engine') showEngineSettings();
     });
   }
 
@@ -121,17 +128,24 @@ function initSetup() {
 
   // capability warnings
   const warn = $('support-warning');
-  if (!isSpeechSupported()) {
+  if (!window.isSecureContext) {
     warn.hidden = false;
-    warn.textContent = 'This browser has no speech recognition, so voice control will not work. Use Chrome (Android, desktop) or Safari (iPhone/iPad, Mac). You can still scroll by hand with the on-screen buttons or the arrow keys.';
-  } else if (!window.isSecureContext) {
+    warn.textContent = 'The microphone only works over HTTPS or on localhost. Open this page through its https:// address or http://localhost.';
+  } else if (!isTinyAsrSupported() && !isSpeechSupported()) {
     warn.hidden = false;
-    warn.textContent = 'The microphone only works over HTTPS or on localhost. Open this page through your Netlify URL (https://…) or http://localhost.';
+    warn.textContent = 'This browser is too old for voice control. Update it, or scroll by hand with the on-screen buttons or the arrow keys.';
   }
-  if (!isOnDeviceSupported()) {
-    $('onDevice-wrap').hidden = true;
-    settings.onDevice = false;
-  }
+  $('engine').querySelector('[value="tinyasr"]').disabled = !isTinyAsrSupported();
+  $('engine').querySelector('[value="browser"]').disabled = !isSpeechSupported();
+  if (!isOnDeviceSupported()) settings.onDevice = false;
+  showEngineSettings();
+}
+
+/** The accent and on-device options only exist for the browser's recognition. */
+function showEngineSettings() {
+  const browser = settings.engine === 'browser';
+  $('lang-wrap').hidden = !browser;
+  $('onDevice-wrap').hidden = !browser || !isOnDeviceSupported();
 }
 
 function hasFiles(e) { return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'); }
@@ -239,9 +253,11 @@ function initTakes() {
     if (t) setScript(t.script);
   });
   $('take-download').addEventListener('click', downloadTake);
+  $('take-audio').addEventListener('click', downloadTakeAudio);
   $('take-delete').addEventListener('click', () => {
     if (!confirm('Delete this take?')) return;
     takes.remove(selectedTakeId());
+    pruneTakeAudio();
     renderTakes();
   });
   renderTakes();
@@ -266,25 +282,62 @@ function showTake(id) {
   if (!t) return;
   takeSelect.value = String(id);
   takeText.value = t.text;
+  showTakeAudio(id);
+}
+
+/** Offer the audio of a take when it has one. */
+async function showTakeAudio(id) {
+  $('take-audio').hidden = true;
+  const audio = await loadAudio(id).catch(() => null);
+  if (selectedTakeId() === id) $('take-audio').hidden = !audio;
+}
+
+function pruneTakeAudio() {
+  pruneAudio(takes.takes.map((t) => t.id)).catch(() => {});
 }
 
 /** Save the take just recorded, if anything was said, and open it. */
 function keepTake() {
   if (!take) return;
   const recorded = take;
+  const audio = takeAudio.finish();
   take = null;
+  takeAudio = null;
   if (recorded.isEmpty) return;
   const saved = takes.add(recorded.text(), takeScript);
   renderTakes(saved.id);
+  keepTakeAudio(saved.id, audio);
   $('takes-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+async function keepTakeAudio(id, recording) {
+  const blob = await recording;
+  if (!blob) return;
+  try {
+    await saveAudio(id, blob);
+  } catch (err) {
+    alert(`Could not keep the audio of this take: ${err.message}`);
+    return;
+  }
+  pruneTakeAudio();
+  if (selectedTakeId() === id) showTakeAudio(id);
+}
+
 function downloadTake() {
+  download(new Blob([takeText.value], { type: 'text/plain' }), takeFileName(selectedTakeId()));
+}
+
+async function downloadTakeAudio() {
   const id = selectedTakeId();
-  const url = URL.createObjectURL(new Blob([takeText.value], { type: 'text/plain' }));
+  const audio = await loadAudio(id).catch(() => null);
+  if (audio) download(audio, takeFileName(id, audioExtension(audio.type)));
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = takeFileName(id);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -314,6 +367,7 @@ let totalWords = 0;
 let wordOrdinal = []; // token index -> number of words before it
 let scroller = null;
 let take = null; // TakeRecorder while a take is recorded
+let takeAudio = null; // TakeAudio of that take
 let takeScript = ''; // the script on the prompter during that take
 
 function startPrompter() {
@@ -326,7 +380,9 @@ function startPrompter() {
   tokens = tokenize(text);
   tracker = new SpeechTracker(tokens, matchOptions());
   take = settings.recordTake ? new TakeRecorder(partIndex(tokens), tracker.cursor) : null;
+  takeAudio = take ? new TakeAudio() : null;
   takeScript = text;
+  speech = recognizers[settings.engine] || recognizers.tinyasr;
   $('rec-badge').hidden = !take;
   phonetics.request(tracker.model.says); // pronounce the script in the background
   renderText();
@@ -341,11 +397,13 @@ function startPrompter() {
   requestWakeLock();
   history.pushState({ prompter: true }, '');
 
-  if (isSpeechSupported() && window.isSecureContext) {
+  const supported = speech === recognizers.tinyasr ? isTinyAsrSupported() : isSpeechSupported();
+  micBtn.disabled = !supported || !window.isSecureContext;
+  if (!window.isSecureContext) setStatus('Microphone needs HTTPS', true);
+  else if (!supported) setStatus('No speech recognition: use the arrows', true);
+  else {
     setStatus('Tap 🎤 and start reading');
-  } else {
-    micBtn.disabled = true;
-    setStatus(isSpeechSupported() ? 'Microphone needs HTTPS' : 'No speech recognition: use the arrows', true);
+    speech.prepare?.();
   }
 }
 
@@ -516,11 +574,12 @@ function setStatus(msg, isError = false) {
 }
 
 // ------------------------------------------------------------------ speech
-// The recognition itself lives in voice/recognizer.js; this only connects it
-// to the tracker and the prompter UI.
-const speech = new Recognizer({
+// The recognition itself lives in voice/tinyasr-recognizer.js and
+// voice/recognizer.js; this only connects it to the tracker and the prompter UI.
+const speechHandlers = {
   config: () => ({ lang: settings.lang, interim: !!settings.interim, onDevice: !!settings.onDevice }),
   onStatus: (msg, isError) => setStatus(msg, isError),
+  onMic: (source) => takeAudio?.mic(source),
   onListeningChange(listening, error) {
     micBtn.classList.toggle('on', listening);
     micDot.classList.toggle('on', listening);
@@ -555,7 +614,12 @@ const speech = new Recognizer({
     if (latest && settings.showTranscript) transcriptEl.textContent = latest.trim();
     if (tracker.cursor >= tokens.length) setStatus('Finished: end of script');
   },
-});
+};
+const recognizers = {
+  tinyasr: new TinyAsrRecognizer(speechHandlers),
+  browser: new Recognizer(speechHandlers),
+};
+let speech = recognizers.tinyasr; // chosen when the prompter starts
 
 // Interim results not yet final. Stopping the mic aborts recognition, which
 // drops them, so the take keeps what they said so far.

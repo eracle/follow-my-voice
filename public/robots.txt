@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://follow-my-voice.netlify.app/sitemap.xml

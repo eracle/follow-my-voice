@@ -7,7 +7,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Follow My Voice</title>
+  <title>Follow My Voice: free voice-activated teleprompter</title>
+  <meta name="description" content="Free teleprompter that listens as you read and scrolls word by word with your voice. Runs in your browser, works offline, and your voice never leaves your device.">
+  <link rel="canonical" href="https://follow-my-voice.netlify.app/">
+  <meta property="og:title" content="Follow My Voice: free voice-activated teleprompter">
+  <meta property="og:description" content="Free teleprompter that listens as you read and scrolls word by word with your voice. Runs in your browser, works offline, and your voice never leaves your device.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://follow-my-voice.netlify.app/">
+  <meta property="og:image" content="https://follow-my-voice.netlify.app/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -48,16 +55,24 @@
         <button id="take-use" class="btn" type="button">Use as script</button>
         <button id="take-points" class="btn ghost" type="button">Back to its points</button>
         <button id="take-download" class="btn ghost" type="button">Download .txt</button>
+        <button id="take-audio" class="btn ghost" type="button" hidden>Download audio</button>
         <button id="take-delete" class="btn ghost" type="button">Delete</button>
       </div>
-      <p class="hint">What you said, one line per pause. Fix it here (edits are kept), then use it as the script to read it back.</p>
+      <p class="hint">What you said, one line per sentence. Fix it here (edits are kept), then use it as the script to read it back.</p>
     </section>
 
     <section class="card">
       <h2>Settings</h2>
       <div class="grid">
         <label class="field">
-          <span>Speech language</span>
+          <span>Speech recognition</span>
+          <select id="engine">
+            <option value="tinyasr">On this device: private, works offline (35 MB download, once)</option>
+            <option value="browser">The browser's own: may send audio to Google or Apple</option>
+          </select>
+        </label>
+        <label class="field" id="lang-wrap">
+          <span>English accent</span>
           <select id="lang"></select>
         </label>
         <label class="field">
@@ -98,7 +113,7 @@
         <label class="toggle"><input id="interim" type="checkbox"><span>React instantly (use partial speech results)</span></label>
         <label class="toggle"><input id="showTranscript" type="checkbox"><span>Show what the microphone hears</span></label>
         <label class="toggle"><input id="dimRead" type="checkbox"><span>Dim words already read</span></label>
-        <label class="toggle"><input id="recordTake" type="checkbox"><span>Record the take (keep what you say as text, to read it back later)</span></label>
+        <label class="toggle"><input id="recordTake" type="checkbox"><span>Record the take (keep what you say, as text and audio)</span></label>
         <label class="toggle" id="onDevice-wrap"><input id="onDevice" type="checkbox"><span>On-device recognition (private, offline, if your browser supports it)</span></label>
       </div>
     </section>

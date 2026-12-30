@@ -29,8 +29,8 @@ export function partIndex(tokens) {
 // ── Recorder ──
 
 /**
- * Collects the recognizer's final results of one take as lines. The
- * recognizer ends a result where the speaker paused, so a line is a breath.
+ * Collects the recognizer's final results of one take as lines. tinyasr ends a
+ * result at the end of a sentence, the browser's recognition at a pause.
  * A line during which the cursor moved into another part (the move-on phrase
  * was said, or a jump) closes a paragraph in the transcript.
  */
@@ -134,8 +134,8 @@ export class TakeHistory {
 }
 
 /** File name for a downloaded take: take-2026-12-02-1843.txt (local time). */
-export function takeFileName(id) {
+export function takeFileName(id, extension = 'txt') {
   const d = new Date(id);
   const p = (n) => String(n).padStart(2, '0');
-  return `take-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.txt`;
+  return `take-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${extension}`;
 }

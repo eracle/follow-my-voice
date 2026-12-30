@@ -1,5 +1,6 @@
-// Add a script to the app's library (public/scripts/), so it can be picked from
-// the list on the setup screen, then deploy for it to show on the phone.
+// Add a script to your own library (personal/scripts/, never committed), so it
+// can be picked from the list on the setup screen. Run `npm run build:personal`
+// and deploy dist/ for it to show on the phone.
 //
 //   npm run add -- <script file> "<title>"
 //
@@ -9,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIBRARY_DIR, LIBRARY_INDEX, parseLibrary, scriptFileName, upsertEntry } from './public/library.js';
 
-const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const PERSONAL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'personal');
 
 const [source, title] = process.argv.slice(2);
 if (!source || !title) {
@@ -19,10 +20,10 @@ if (!source || !title) {
 
 const file = scriptFileName(title);
 const text = fs.readFileSync(source, 'utf8').replace(/^﻿/, '');
-fs.mkdirSync(path.join(PUBLIC, LIBRARY_DIR), { recursive: true });
-writeAtomic(path.join(PUBLIC, LIBRARY_DIR, file), text);
+fs.mkdirSync(path.join(PERSONAL, LIBRARY_DIR), { recursive: true });
+writeAtomic(path.join(PERSONAL, LIBRARY_DIR, file), text);
 
-const indexPath = path.join(PUBLIC, LIBRARY_INDEX);
+const indexPath = path.join(PERSONAL, LIBRARY_INDEX);
 const entries = fs.existsSync(indexPath) ? parseLibrary(JSON.parse(fs.readFileSync(indexPath, 'utf8'))) : [];
 writeAtomic(indexPath, `${JSON.stringify(upsertEntry(entries, { title, file }), null, 2)}\n`);
 console.log(`added ${LIBRARY_DIR}/${file} as "${title}"`);
